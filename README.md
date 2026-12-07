@@ -30,11 +30,11 @@ Les figures sont dans [results/](results/).
 
 Avec 100 labels, le linear probe atteint **75,1 %** d'accuracy sur le test set, avec une variance très faible entre les runs.
 
-![Linear probe](results/__results___files/__results___24_1.png)
+![Linear probe](results/__results___24_1.png)
 
 La matrice de confusion à N = 100 montre que les véhicules (truck, ship, automobile) sont les classes les mieux reconnues. Les confusions principales sont cat ↔ dog et bird ↔ deer.
 
-![Matrice de confusion du linear probe](results/__results___files/__results___25_0.png)
+![Matrice de confusion du linear probe](results/__results___25_0.png)
 
 ### Comparaison
 
@@ -51,7 +51,7 @@ La matrice de confusion à N = 100 montre que les véhicules (truck, ship, autom
 
 La loss NT-Xent descend de ~6,4 à ~5,26 en 200 epochs. Les courbes train et validation restent superposées, donc il n'y a pas de sur-apprentissage.
 
-![Loss SimCLR](results/__results___files/__results___20_2.png)
+![Loss SimCLR](results/__results___20_2.png)
 
 ## Dépendances
 
