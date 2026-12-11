@@ -2,7 +2,9 @@
 
 Classification d'images CIFAR-10 quand on n'a que **100 images labellisées** (10 par classe). Un encodeur est d'abord pré-entraîné sans labels avec **SimCLR** (Chen et al., 2020, *A Simple Framework for Contrastive Learning of Visual Representations*) sur 39 900 images non labellisées. On entraîne ensuite un classifieur linéaire sur ses représentations.
 
-Tout est dans le notebook [classif-simclr.ipynb](classif-simclr.ipynb), exécuté sur Kaggle (GPU).
+J'ai d'abord mené cette expérience sur **MNIST**, mais le jeu de données s'est révélé trop facile : même sans pré-entraînement, un petit CNN dépasse 85 % avec 100 labels, ce qui laisse peu de place pour mesurer l'apport de SimCLR. J'ai donc refait l'expérience une deuxième fois sur **CIFAR-10**, un jeu de données nettement plus difficile.
+
+L'expérience CIFAR-10 est dans le notebook [classif-simclr.ipynb](classif-simclr.ipynb), exécuté sur Kaggle (GPU).
 
 ## Ce que fait le notebook
 
@@ -52,6 +54,33 @@ La matrice de confusion à N = 100 montre que les véhicules (truck, ship, autom
 La loss NT-Xent descend de ~6,4 à ~5,26 en 200 epochs. Les courbes train et validation restent superposées, donc il n'y a pas de sur-apprentissage.
 
 ![Loss SimCLR](results/__results___20_2.png)
+
+## Première expérience : MNIST
+
+La première version du projet portait sur MNIST, avec le même protocole : 100 images labellisées, 49 900 images non labellisées pour le pré-entraînement SimCLR, puis un classifieur linéaire sur l'encodeur gelé. L'encodeur était un petit CNN (4 couches de convolution) et le pré-entraînement durait 20 epochs. Tout est dans le notebook [classif_100lab_MNIST.ipynb](classif_100lab_MNIST.ipynb).
+
+
+Courbes d'accuracy sur MNIST en fonction du nombre de labels N, d'abord pour la baseline, puis pour le linear probe SimCLR :
+
+![MNIST - baseline](previous_results/mnist_baseline.png)
+
+![MNIST - linear probe](previous_results/mnist_linear_probe.png)
+
+
+| Méthode (100 labels, MNIST) | Accuracy test (moyenne de 5 runs) |
+|---|---|
+| Baseline CNN de zéro | ~86 % |
+| SimCLR + fine-tuning complet | ~90 % |
+| **SimCLR + linear probe** | **~90 %** |
+
+SimCLR apporte un gain, surtout avec très peu de labels (~82 % contre ~58 % pour la baseline avec 20 labels). Mais à 100 labels, la baseline est déjà proche du plafond, d'où le passage à CIFAR-10.
+
+### MNIST vs CIFAR-10
+
+| Jeu de données (100 labels) | Baseline | SimCLR + linear probe | Gain |
+|---|---|---|---|
+| MNIST | ~86 % | ~90 % | ~+4 points |
+| CIFAR-10 | ~21 % | **~75 %** | **~+54 points** |
 
 ## Dépendances
 
