@@ -2,7 +2,7 @@
 
 Classification d'images CIFAR-10 quand on n'a que **100 images labellisées** (10 par classe). Un encodeur est d'abord pré-entraîné sans labels avec **SimCLR** (Chen et al., 2020, *A Simple Framework for Contrastive Learning of Visual Representations*) sur 39 900 images non labellisées. On entraîne ensuite un classifieur linéaire sur ses représentations.
 
-J'ai d'abord mené cette expérience sur **MNIST**, mais le jeu de données s'est révélé trop facile : même sans pré-entraînement, un petit CNN dépasse 85 % avec 100 labels, ce qui laisse peu de place pour mesurer l'apport de SimCLR. J'ai donc refait l'expérience une deuxième fois sur **CIFAR-10**, un jeu de données nettement plus difficile.
+Cette expérience a d'abord été menée sur **MNIST** (projet académique, en groupe), mais le jeu de données s'est révélé trop facile : même sans pré-entraînement, un petit CNN dépasse 85 % avec 100 labels, ce qui laisse peu de place pour mesurer l'apport de SimCLR. J'ai donc refait l'expérience sur **CIFAR-10**, un jeu de données nettement plus difficile, ce qui a demandé un modèle plus grand (ResNet-18), des data augmentations plus adaptées et un pré-entraînement plus long.
 
 L'expérience CIFAR-10 est dans le notebook [classif-simclr.ipynb](classif-simclr.ipynb), exécuté sur Kaggle (GPU).
 
