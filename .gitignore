@@ -1,2 +1,6 @@
 data/
 ckpt/
+.venv/
+hf-space/
+web/*.onnx
+.claude

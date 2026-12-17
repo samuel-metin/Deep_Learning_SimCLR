@@ -1,0 +1,12 @@
+# Python 3.14. Pour le GPU (pilote compatible CUDA 12.8+), installer torch d'abord :
+#   pip install torch==2.11.0+cu128 torchvision==0.26.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+# (torch 2.14.1 sous Python 3.15 plante à la fermeture de Python après un backward)
+torch
+torchvision
+numpy
+scikit-learn
+pillow
+tqdm
+fastapi
+uvicorn[standard]
+python-multipart

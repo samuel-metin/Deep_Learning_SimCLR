@@ -4,7 +4,17 @@ Classification d'images CIFAR-10 quand on n'a que **100 images labellisées** (1
 
 Cette expérience a d'abord été menée sur **MNIST** (projet académique, en groupe), mais le jeu de données s'est révélé trop facile : même sans pré-entraînement, un petit CNN dépasse 85 % avec 100 labels, ce qui laisse peu de place pour mesurer l'apport de SimCLR. J'ai donc refait l'expérience sur **CIFAR-10**, un jeu de données nettement plus difficile, ce qui a demandé un modèle plus grand (ResNet-18), des data augmentations plus adaptées et un pré-entraînement plus long.
 
-L'expérience CIFAR-10 est dans le notebook [classif-simclr.ipynb](classif-simclr.ipynb), exécuté sur Kaggle (GPU).
+L'expérience CIFAR-10 est dans le notebook [notebooks/classif-simclr.ipynb](notebooks/classif-simclr.ipynb), exécuté sur Kaggle (GPU).
+
+## Essayer le modèle
+
+**Démo en ligne : [huggingface.co/spaces/samuel-metin/simclr-cifar10](https://huggingface.co/spaces/samuel-metin/simclr-cifar10)**
+
+Rien à installer : on dépose une image et le modèle tourne directement dans le navigateur (ONNX Runtime Web). L'image n'est envoyée à aucun serveur.
+
+Le modèle ne connaît que les 10 classes CIFAR-10 (avion, automobile, oiseau, chat, cerf, chien, grenouille, cheval, bateau, camion) et travaille en 32×32 : les photos d'un objet centré qui remplit l'image marchent le mieux. Sous 30 % de confiance, la démo signale que l'image ne correspond peut-être à aucune classe.
+
+Pour exécuter le code (inférence, API, réentraînement), voir [Utiliser le code](#utiliser-le-code).
 
 ## Ce que fait le notebook
 
@@ -57,7 +67,7 @@ La loss NT-Xent descend de ~6,4 à ~5,26 en 200 epochs. Les courbes train et val
 
 ## Première expérience : MNIST
 
-La première version du projet portait sur MNIST, avec le même protocole : 100 images labellisées, 49 900 images non labellisées pour le pré-entraînement SimCLR, puis un classifieur linéaire sur l'encodeur gelé. L'encodeur était un petit CNN (4 couches de convolution) et le pré-entraînement durait 20 epochs. Tout est dans le notebook [classif_100lab_MNIST.ipynb](classif_100lab_MNIST.ipynb).
+La première version du projet portait sur MNIST, avec le même protocole : 100 images labellisées, 49 900 images non labellisées pour le pré-entraînement SimCLR, puis un classifieur linéaire sur l'encodeur gelé. L'encodeur était un petit CNN (4 couches de convolution) et le pré-entraînement durait 20 epochs. Tout est dans le notebook [notebooks/classif_100lab_MNIST.ipynb](notebooks/classif_100lab_MNIST.ipynb).
 
 
 Courbes d'accuracy sur MNIST en fonction du nombre de labels N, d'abord pour la baseline, puis pour le linear probe SimCLR :
@@ -82,6 +92,80 @@ SimCLR apporte un gain, surtout avec très peu de labels (~82 % contre ~58 % pou
 | MNIST | ~86 % | ~90 % | ~+4 points |
 | CIFAR-10 | ~21 % | **~75 %** | **~+54 points** |
 
-## Dépendances
+## Utiliser le code
 
-`torch`, `torchvision`, `scikit-learn`, `matplotlib`, `numpy`, `tqdm`, `Pillow` (et en option `visualtorch` et `torchinfo` pour visualiser l'architecture).
+### Organisation
+
+| Chemin | Contenu |
+|---|---|
+| `notebooks/` | les expériences (CIFAR-10 sur Kaggle, MNIST) |
+| `src/models.py` | ResNet-18 adapté au 32×32, modèle SimCLR, classifieur linéaire |
+| `src/transforms.py` | augmentations SimCLR et prétraitement d'inférence |
+| `src/data.py` | découpage CIFAR-10 identique au notebook |
+| `src/pretrain_simclr.py` | pré-entraînement SimCLR sans labels |
+| `src/train_probe.py` | linear probe, produit le checkpoint d'inférence |
+| `src/predict.py` | inférence en ligne de commande (classe `Predictor`) |
+| `src/api.py`, `Dockerfile` | API HTTP (FastAPI) |
+| `src/export_onnx.py`, `web/` | export ONNX et démo navigateur (le Space Hugging Face) |
+
+### Installation
+
+```bash
+pip install -r requirements.txt   # pour le GPU, voir la commande en tête du fichier
+```
+
+Les checkpoints ne sont pas dans le dépôt git, ils sont sur Hugging Face ([samuel-metin/simclr-cifar10-model](https://huggingface.co/samuel-metin/simclr-cifar10-model)) :
+
+```bash
+hf download samuel-metin/simclr-cifar10-model --include "*.pt" --local-dir ckpt
+```
+
+- `ckpt/simclr_20261207_1334_ep200.pt` : encodeur + projecteur SimCLR après 200 epochs ;
+- `ckpt/simclr_linear_probe.pt` : encodeur + classifieur linéaire, utilisé pour l'inférence.
+
+### Prédire en ligne de commande
+
+```bash
+python src/predict.py --image photo.jpg --topk 3
+```
+
+### Lancer l'API
+
+Avec Docker :
+
+```bash
+docker build -t simclr-api .
+docker run --rm -p 8000:8000 simclr-api
+```
+
+Ou sans Docker :
+
+```bash
+uvicorn api:app --app-dir src --port 8000
+```
+
+La documentation interactive est sur http://localhost:8000/docs. Avec curl (`curl.exe` sous PowerShell) :
+
+```bash
+curl -F "file=@photo.jpg" "http://localhost:8000/predict?topk=3"
+```
+
+La réponse donne la classe prédite, sa probabilité, les k classes les plus probables et un champ `uncertain` (confiance sous 30 %).
+
+### Démo web en local
+
+```bash
+python src/export_onnx.py              # ckpt/simclr_linear_probe.pt -> web/simclr_cifar10.onnx (+ vérification sur le test set)
+python -m http.server 8000 -d web
+```
+
+Puis ouvrir http://localhost:8000/?local (`?local` charge le `.onnx` local au lieu de celui hébergé sur Hugging Face).
+
+### Réentraîner
+
+```bash
+python src/pretrain_simclr.py --epochs 200                                   # long : plusieurs heures sur GPU
+python src/train_probe.py --simclr-ckpt ckpt/simclr_pretrain.pt              # quelques secondes
+```
+
+CIFAR-10 est téléchargé automatiquement dans `data/`. Le notebook utilise aussi `matplotlib` (et en option `visualtorch` et `torchinfo` pour visualiser l'architecture).

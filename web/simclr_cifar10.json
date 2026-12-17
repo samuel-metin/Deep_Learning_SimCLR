@@ -1,0 +1,31 @@
+{
+  "classes": [
+    "airplane",
+    "automobile",
+    "bird",
+    "cat",
+    "deer",
+    "dog",
+    "frog",
+    "horse",
+    "ship",
+    "truck"
+  ],
+  "input_size": 32,
+  "normalization": null,
+  "min_confidence": 0.3,
+  "test_accuracy": 0.7542999982833862,
+  "n_labels": 100,
+  "samples": [
+    "airplane.png",
+    "automobile.png",
+    "bird.png",
+    "cat.png",
+    "deer.png",
+    "dog.png",
+    "frog.png",
+    "horse.png",
+    "ship.png",
+    "truck.png"
+  ]
+}

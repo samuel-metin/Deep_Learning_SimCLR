@@ -1,0 +1,11 @@
+# Dépendances minimales pour servir le modèle (image Docker, CPU, Python 3.14).
+# torch/torchvision viennent de l'index CPU de PyTorch (voir Dockerfile) : ~200 Mo au lieu de ~2.5 Go avec CUDA.
+# Versions figées = celles testées dans le venv local.
+torch==2.11.0
+torchvision==0.26.0
+numpy==2.5.5
+pillow==13.0.0
+fastapi==0.168.1
+pydantic==2.14.4
+uvicorn[standard]==0.58.0
+python-multipart==0.0.34

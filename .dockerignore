@@ -1,0 +1,9 @@
+# Le Dockerfile copie explicitement ce dont il a besoin ; on exclut le reste du contexte de build
+# (sinon data/ et les checkpoints envoient des centaines de Mo au daemon Docker à chaque build).
+*
+!requirements-api.txt
+!src/api.py
+!src/predict.py
+!src/models.py
+!src/transforms.py
+!ckpt/simclr_linear_probe.pt
