@@ -43,6 +43,8 @@
   .views figure { margin: 0; }
   .views figcaption { font-size: .8rem; color: var(--muted); margin-top: 4px; }
   #preview { max-width: 100%; max-height: 200px; border-radius: 8px; display: block; }
+  #box { position: absolute; border: 2px solid var(--accent); border-radius: 3px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); display: none; }
+  .frame { position: relative; display: inline-block; line-height: 0; overflow: hidden; border-radius: 8px; }
   #model-view { width: 128px; height: 128px; image-rendering: pixelated; border-radius: 6px; border: 1px solid var(--border); }
   .verdict { font-size: 1.35rem; font-weight: 600; margin: 0 0 4px; }
   .verdict small { font-weight: 400; color: var(--muted); font-size: 1rem; }
@@ -80,7 +82,7 @@
   <div class="card" id="result">
     <div class="grid">
       <div class="views">
-        <figure><img id="preview" alt="Image envoyée"><figcaption>Votre image</figcaption></figure>
+        <figure><div class="frame"><img id="preview" alt="Image envoyée"><div id="box"></div></div><figcaption id="preview-caption">Votre image</figcaption></figure>
         <figure><canvas id="model-view" width="32" height="32"></canvas><figcaption>Ce que voit le modèle (32×32)</figcaption></figure>
       </div>
       <div>
@@ -93,8 +95,9 @@
 
   <footer>
     <p id="model-info"></p>
-    <p>Le modèle ne connaît que les 10 classes CIFAR-10 et des images 32×32 : une photo est réduite (et déformée si
-      elle n'est pas carrée) avant la prédiction. Les objets centrés qui remplissent l'image marchent le mieux.</p>
+    <p>Le modèle ne connaît que les 10 classes CIFAR-10 et des images 32×32. Une photo n'est pas déformée : on en
+      découpe 3 carrés le long du grand côté, chacun réduit en 32×32, et on garde celui où le modèle est le plus
+      confiant (cadre bleu). Les objets qui remplissent la zone retenue marchent le mieux.</p>
   </footer>
 </main>
 
@@ -166,50 +169,98 @@ function renderSamples() {
   }
 }
 
-// Même prétraitement qu'à l'entraînement (src/transforms.py, eval_transform) :
-// RGB, redimensionnement à size×size sans recadrage, pixels / 255, ordre CHW, pas de normalisation mean/std.
-function preprocess(img, size) {
+const N_CROPS = 3;
+
+// Carrés de côté = petit côté, répartis le long du grand côté. Même calcul que square_boxes()
+// dans src/transforms.py (division entière) : [left, top, right, bottom].
+function squareBoxes(w, h, n) {
+  const side = Math.min(w, h), span = Math.max(w, h) - side;
+  const offsets = span === 0 || n === 1 ? [Math.floor(span / 2)]
+    : [...new Set(Array.from({ length: n }, (_, i) => Math.floor(i * span / (n - 1))))];
+  return offsets.map((o) => (w >= h ? [o, 0, o + side, side] : [0, o, side, o + side]));
+}
+
+// Même prétraitement qu'à l'entraînement (src/transforms.py, eval_crops) : carré découpé dans l'image
+// d'origine, réduit en size×size, pixels / 255, ordre CHW, pas de normalisation mean/std.
+function cropToSquare(img, box, size) {
+  const [left, top, right] = box;
+  let side = right - left;
+  let src = document.createElement("canvas");
+  src.width = src.height = side;
+  const c0 = src.getContext("2d");
+  c0.fillStyle = "#000";                // pixels transparents -> noir (comme PIL convert("RGB"))
+  c0.fillRect(0, 0, side, side);
+  c0.drawImage(img, left, top, side, side, 0, 0, side, side);
   // Réduction par moitiés successives : un seul drawImage d'une grande photo vers 32×32 donne un
   // résultat crénelé ; les moitiés successives approchent le redimensionnement antialiasé de PIL.
-  let src = img;
-  let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-  for (;;) {
-    const nw = w / 2 >= size ? Math.floor(w / 2) : w;
-    const nh = h / 2 >= size ? Math.floor(h / 2) : h;
-    if (nw === w && nh === h) break;
+  while (side / 2 >= size) {
+    const half = Math.floor(side / 2);
     const c = document.createElement("canvas");
-    c.width = nw; c.height = nh;
+    c.width = c.height = half;
     const cx = c.getContext("2d");
     cx.imageSmoothingQuality = "high";
-    cx.drawImage(src, 0, 0, nw, nh);
-    src = c; w = nw; h = nh;
+    cx.drawImage(src, 0, 0, half, half);
+    src = c; side = half;
   }
-  const canvas = $("model-view");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const out = document.createElement("canvas");
+  out.width = out.height = size;
+  const ctx = out.getContext("2d", { willReadFrequently: true });
   ctx.imageSmoothingQuality = "high";
-  ctx.fillStyle = "#000";               // pixels transparents -> noir (comme PIL convert("RGB"))
-  ctx.fillRect(0, 0, size, size);
   ctx.drawImage(src, 0, 0, size, size);
-  const { data } = ctx.getImageData(0, 0, size, size);  // RGBA, ligne par ligne (HWC)
+  return out;
+}
+
+function toCHW(canvas, size, x, offset) {
+  const { data } = canvas.getContext("2d").getImageData(0, 0, size, size);  // RGBA, HWC
   const n = size * size;
-  const x = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) {
-    x[i] = data[4 * i] / 255;           // R
-    x[n + i] = data[4 * i + 1] / 255;   // G
-    x[2 * n + i] = data[4 * i + 2] / 255; // B
+    x[offset + i] = data[4 * i] / 255;               // R
+    x[offset + n + i] = data[4 * i + 1] / 255;       // G
+    x[offset + 2 * n + i] = data[4 * i + 2] / 255;   // B
   }
-  return new ort.Tensor("float32", x, [1, 3, size, size]);
 }
 
 async function classify(img) {
   if (!session) return;
   $("status").textContent = "Modèle prêt.";
   $("status").classList.remove("error");
-  const input = preprocess(img, meta.input_size);
-  const output = await session.run({ image: input });
-  const probs = Array.from(output.probs.data);
-  render(probs);
+  const size = meta.input_size;
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const boxes = squareBoxes(w, h, N_CROPS);
+  const canvases = boxes.map((b) => cropToSquare(img, b, size));
+
+  // Tous les carrés passent dans un seul batch [k, 3, size, size].
+  const per = 3 * size * size;
+  const x = new Float32Array(boxes.length * per);
+  canvases.forEach((c, k) => toCHW(c, size, x, k * per));
+  const output = await session.run({ image: new ort.Tensor("float32", x, [boxes.length, 3, size, size]) });
+  const all = output.probs.data, nc = meta.classes.length;
+
+  // On garde le carré où le modèle est le plus confiant.
+  let best = 0, bestConf = -1;
+  for (let k = 0; k < boxes.length; k++) {
+    const conf = Math.max(...all.slice(k * nc, (k + 1) * nc));
+    if (conf > bestConf) { bestConf = conf; best = k; }
+  }
+  showCrop(canvases[best], boxes[best], w, h, boxes.length);
+  render(Array.from(all.slice(best * nc, (best + 1) * nc)));
+}
+
+function showCrop(canvas, box, w, h, nBoxes) {
+  const view = $("model-view");
+  view.getContext("2d").drawImage(canvas, 0, 0);
+  const el = $("box");
+  if (nBoxes > 1) {
+    const [l, t, r, b] = box;
+    Object.assign(el.style, {
+      display: "block", left: `${100 * l / w}%`, top: `${100 * t / h}%`,
+      width: `${100 * (r - l) / w}%`, height: `${100 * (b - t) / h}%`,
+    });
+    $("preview-caption").textContent = `Votre image : zone retenue parmi ${nBoxes} carrés`;
+  } else {
+    el.style.display = "none";
+    $("preview-caption").textContent = "Votre image";
+  }
 }
 
 function render(probs) {

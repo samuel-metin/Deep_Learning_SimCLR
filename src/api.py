@@ -8,6 +8,7 @@ Configuration par variables d'environnement :
     MIN_CONFIDENCE      sous ce seuil, la prédiction est marquée "uncertain" (défaut : 0.3)
     MAX_UPLOAD_MB       taille max d'un fichier envoyé (défaut : 10)
     MAX_BATCH           nombre max d'images par requête batch (défaut : 32)
+    N_CROPS             carrés analysés dans une image non carrée, le plus confiant est retenu (défaut : 3)
 
 Documentation interactive : http://localhost:8000/docs
 """
@@ -28,6 +29,7 @@ CKPT_PATH = Path(os.environ.get("SIMCLR_CKPT", ROOT / "ckpt" / "simclr_linear_pr
 MIN_CONFIDENCE = float(os.environ.get("MIN_CONFIDENCE", 0.3))
 MAX_UPLOAD_BYTES = int(float(os.environ.get("MAX_UPLOAD_MB", 10)) * 1024 * 1024)
 MAX_BATCH = int(os.environ.get("MAX_BATCH", 32))
+N_CROPS = int(os.environ.get("N_CROPS", 3))
 
 # Protection contre les « decompression bombs » (images minuscules en octets, énormes en pixels).
 Image.MAX_IMAGE_PIXELS = 50_000_000
@@ -44,6 +46,7 @@ class Prediction(BaseModel):
     confidence: float    # sa probabilité
     uncertain: bool      # confidence < MIN_CONFIDENCE : probablement hors des 10 classes CIFAR-10
     topk: list[ClassScore]
+    crop_box: list[int]  # carré analysé dans l'image d'origine : [left, top, right, bottom]
 
 
 state = {}
@@ -52,7 +55,7 @@ state = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Modèle chargé une seule fois au démarrage, partagé par toutes les requêtes.
-    state["predictor"] = Predictor(CKPT_PATH)
+    state["predictor"] = Predictor(CKPT_PATH, n_crops=N_CROPS)
     yield
     state.clear()
 
@@ -78,14 +81,15 @@ async def read_image(file: UploadFile) -> Image.Image:
     return img
 
 
-def to_prediction(filename, preds) -> Prediction:
-    label, confidence = preds[0]
+def to_prediction(filename, result) -> Prediction:
+    label, confidence = result["topk"][0]
     return Prediction(
         filename=filename,
         label=label,
         confidence=confidence,
         uncertain=confidence < MIN_CONFIDENCE,
-        topk=[ClassScore(label=c, probability=p) for c, p in preds],
+        topk=[ClassScore(label=c, probability=p) for c, p in result["topk"]],
+        crop_box=list(result["box"]),
     )
 
 
@@ -103,6 +107,7 @@ def info():
         "min_confidence": MIN_CONFIDENCE,
         "max_upload_mb": MAX_UPLOAD_BYTES / 2**20,
         "max_batch": MAX_BATCH,
+        "n_crops": N_CROPS,
     }
 
 
@@ -110,8 +115,8 @@ def info():
 async def predict(file: UploadFile = File(...), topk: int = Query(3, ge=1, le=10)):
     img = await read_image(file)
     # Inférence dans un thread pour ne pas bloquer la boucle asyncio.
-    preds = await run_in_threadpool(state["predictor"].predict, img, topk)
-    return to_prediction(file.filename, preds)
+    results = await run_in_threadpool(state["predictor"].classify_batch, [img], topk)
+    return to_prediction(file.filename, results[0])
 
 
 @app.post("/predict/batch", response_model=list[Prediction])
@@ -119,5 +124,5 @@ async def predict_batch(files: list[UploadFile] = File(...), topk: int = Query(3
     if len(files) > MAX_BATCH:
         raise HTTPException(413, f"trop d'images ({len(files)}), max {MAX_BATCH}")
     images = [await read_image(f) for f in files]
-    preds = await run_in_threadpool(state["predictor"].predict_batch, images, topk)
-    return [to_prediction(f.filename, p) for f, p in zip(files, preds)]
+    results = await run_in_threadpool(state["predictor"].classify_batch, images, topk)
+    return [to_prediction(f.filename, r) for f, r in zip(files, results)]

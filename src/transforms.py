@@ -31,9 +31,42 @@ def to_tensor():
 
 
 def eval_transform(size=INPUT_SIZE):
-    """Image quelconque (inférence) : RGB, redimensionnée en size x size, puis tenseur [0, 1]."""
+    """Carré quelconque (inférence) : RGB, réduit en size x size, puis tenseur [0, 1].
+
+    À appliquer sur un carré (voir square_boxes) : sur une image non carrée, Resize((size, size))
+    déforme les objets et le modèle s'effondre (~25 % d'accuracy pour un rapport 2,5).
+    """
     return T.Compose([
         T.Lambda(lambda img: img.convert("RGB")),
         T.Resize((size, size)),
         T.ToTensor(),
     ])
+
+
+def square_boxes(width, height, n=3):
+    """Carrés de côté = petit côté, répartis régulièrement le long du grand côté.
+
+    Renvoie des boîtes (left, top, right, bottom). Image carrée ou n=1 : un seul carré (central).
+    Ex. 200 x 500 (portrait), n=3 : lignes 0-200, 150-350, 300-500.
+    Même calcul que squareBoxes() dans web/index.html (division entière, pour être identique au pixel).
+    """
+    side = min(width, height)
+    span = max(width, height) - side
+    if span == 0 or n == 1:
+        offsets = [span // 2]
+    else:
+        offsets = sorted({i * span // (n - 1) for i in range(n)})
+    if width >= height:
+        return [(o, 0, o + side, side) for o in offsets]
+    return [(0, o, side, o + side) for o in offsets]
+
+
+def eval_crops(img, size=INPUT_SIZE, n_crops=3):
+    """Image quelconque -> (tenseur [k, 3, size, size], boîtes) : k carrés sans déformation.
+
+    On découpe d'abord le carré dans l'image d'origine, puis on le réduit : un seul rééchantillonnage.
+    """
+    img = img.convert("RGB")
+    boxes = square_boxes(*img.size, n=n_crops)
+    tf = eval_transform(size)
+    return [tf(img.crop(box)) for box in boxes], boxes
