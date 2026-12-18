@@ -14,6 +14,7 @@
   "input_size": 32,
   "normalization": null,
   "min_confidence": 0.3,
+  "temperature": 0.4395634452728542,
   "test_accuracy": 0.7542999982833862,
   "n_labels": 100,
   "samples": [

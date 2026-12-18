@@ -104,6 +104,7 @@ SimCLR apporte un gain, surtout avec très peu de labels (~82 % contre ~58 % pou
 | `src/data.py` | découpage CIFAR-10 identique au notebook |
 | `src/pretrain_simclr.py` | pré-entraînement SimCLR sans labels |
 | `src/train_probe.py` | linear probe, produit le checkpoint d'inférence |
+| `src/calibrate.py` | temperature scaling du linear probe (validation croisée sur les 100 labels) |
 | `src/predict.py` | inférence en ligne de commande (classe `Predictor`) |
 | `src/api.py`, `Dockerfile` | API HTTP (FastAPI) |
 | `src/export_onnx.py`, `web/` | export ONNX et démo navigateur (le Space Hugging Face) |
@@ -166,6 +167,7 @@ Puis ouvrir http://localhost:8000/?local (`?local` charge le `.onnx` local au li
 ```bash
 python src/pretrain_simclr.py --epochs 200                                   # long : plusieurs heures sur GPU
 python src/train_probe.py --simclr-ckpt ckpt/simclr_pretrain.pt              # quelques secondes
+python src/calibrate.py                                                      # température des probabilités, ~15 s
 ```
 
 CIFAR-10 est téléchargé automatiquement dans `data/`. Le notebook utilise aussi `matplotlib` (et en option `visualtorch` et `torchinfo` pour visualiser l'architecture).

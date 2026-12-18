@@ -100,6 +100,7 @@ def main():
         "input_size": predictor.input_size,
         "normalization": None,  # pixels / 255, sans mean/std (comme à l'entraînement)
         "min_confidence": 0.3,
+        "temperature": predictor.temperature,  # déjà intégrée aux poids du .onnx (src/calibrate.py)
         "test_accuracy": predictor.meta.get("test_accuracy"),
         "n_labels": predictor.meta.get("n_labels"),
         "samples": [] if args.no_samples

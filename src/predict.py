@@ -29,6 +29,12 @@ class Predictor:
         self.model = SimCLRClassifier(num_classes=len(self.classes))
         self.model.encoder.load_state_dict(ckpt["encoder_state_dict"])
         self.model.classifier.load_state_dict(ckpt["classifier_state_dict"])
+        # Temperature scaling (src/calibrate.py) : logits / T = (W/T) h + b/T. On l'intègre aux poids
+        # du linear probe, donc tout ce qui utilise self.model (API, export ONNX) est calibré.
+        self.temperature = ckpt.get("temperature", 1.0)
+        with torch.no_grad():
+            self.model.classifier.fc.weight.div_(self.temperature)
+            self.model.classifier.fc.bias.div_(self.temperature)
         self.model.to(self.device).eval()  # eval indispensable : BatchNorm du ResNet
 
     @torch.inference_mode()

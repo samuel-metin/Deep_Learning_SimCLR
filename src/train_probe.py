@@ -38,6 +38,35 @@ def extract_features(encoder, loader, device):
     return torch.cat(feats), torch.cat(labels)
 
 
+def labeled_features(train_set, encoder, device, n_labels=100):
+    """Features et labels des n_labels images labellisées (même sélection que le notebook)."""
+    _, lab_idx, _ = cifar_split(train_set.targets)
+    lab_idx = balanced_indices(lab_idx, train_set.targets, n_labels)
+    return extract_features(encoder, DataLoader(Subset(train_set, lab_idx), batch_size=256), device)
+
+
+def train_classifier(x, y, device, epochs=20, batch_size=5, lr=1e-3, verbose=False):
+    """Entraîne un linear probe sur des features déjà extraites. Renvoie le classifieur en mode eval."""
+    classifier = LinearClassifier().to(device)
+    optimizer = torch.optim.Adam(classifier.parameters(), lr=lr)
+    criterion = nn.CrossEntropyLoss()
+    loader = DataLoader(TensorDataset(x, y), batch_size=batch_size, shuffle=True)
+
+    for epoch in range(epochs):
+        classifier.train()
+        total = 0.0
+        for h, t in loader:
+            h, t = h.to(device), t.to(device)
+            loss = criterion(classifier(h), t)
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            total += loss.item()
+        if verbose:
+            print(f"epoch {epoch + 1:>2}/{epochs}  loss {total / len(loader):.4f}")
+    return classifier.eval()
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--simclr-ckpt", required=True)
@@ -58,32 +87,13 @@ def main():
 
     encoder, simclr_epochs = load_simclr_encoder(args.simclr_ckpt, device)
 
-    _, lab_idx, _ = cifar_split(train_set.targets)
-    lab_idx = balanced_indices(lab_idx, train_set.targets, 100)
-    print(f"images labellisées : {len(lab_idx)}")
-
     # Encodeur gelé et en mode eval : on calcule les features une fois pour toutes.
-    lab_x, lab_y = extract_features(encoder, DataLoader(Subset(train_set, lab_idx), batch_size=256), device)
+    lab_x, lab_y = labeled_features(train_set, encoder, device)
+    print(f"images labellisées : {len(lab_y)}")
     test_x, test_y = extract_features(encoder, DataLoader(test_set, batch_size=256), device)
 
-    classifier = LinearClassifier().to(device)
-    optimizer = torch.optim.Adam(classifier.parameters(), lr=1e-3)
-    criterion = nn.CrossEntropyLoss()
-    loader = DataLoader(TensorDataset(lab_x, lab_y), batch_size=args.batch_size, shuffle=True)
+    classifier = train_classifier(lab_x, lab_y, device, args.epochs, args.batch_size, verbose=True)
 
-    for epoch in range(args.epochs):
-        classifier.train()
-        total = 0.0
-        for h, y in loader:
-            h, y = h.to(device), y.to(device)
-            loss = criterion(classifier(h), y)
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-            total += loss.item()
-        print(f"epoch {epoch + 1:>2}/{args.epochs}  loss {total / len(loader):.4f}")
-
-    classifier.eval()
     with torch.inference_mode():
         pred = classifier(test_x.to(device)).argmax(1).cpu()
     acc = (pred == test_y).float().mean().item()
@@ -96,7 +106,7 @@ def main():
         "classes": CIFAR10_CLASSES,
         "input_size": INPUT_SIZE,
         "test_accuracy": acc,
-        "n_labels": len(lab_idx),
+        "n_labels": len(lab_y),
         "simclr_ckpt": os.path.basename(args.simclr_ckpt),
         "simclr_epochs": simclr_epochs,
         "created": datetime.now().isoformat(timespec="seconds"),

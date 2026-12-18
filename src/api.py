@@ -105,6 +105,7 @@ def info():
         "checkpoint": CKPT_PATH.name,
         "classes": p.classes,
         "min_confidence": MIN_CONFIDENCE,
+        "temperature": p.temperature,
         "max_upload_mb": MAX_UPLOAD_BYTES / 2**20,
         "max_batch": MAX_BATCH,
         "n_crops": N_CROPS,

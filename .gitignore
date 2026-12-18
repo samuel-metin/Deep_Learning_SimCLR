@@ -4,3 +4,4 @@ ckpt/
 hf-space/
 web/*.onnx
 .claude
+src/__pycache__/
